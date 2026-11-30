@@ -1,0 +1,5 @@
+mysh
+*.o
+*.dSYM/
+.DS_Store
+push-to-github.command
