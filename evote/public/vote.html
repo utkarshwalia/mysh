@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>E-VOTE | Cast your vote</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>🗳️ E-VOTE</h1>
+    <nav><a href="/result">Results</a><a href="#" id="logout">Logout</a></nav>
+  </header>
+
+  <main>
+    <div class="card">
+      <h2 id="hello">Loading…</h2>
+      <p>Election status: <span id="status"></span></p>
+    </div>
+
+    <div class="card" id="ballotCard">
+      <h2>Your ballot</h2>
+      <div id="ballot"></div>
+      <div id="voteMsg" class="msg"></div>
+    </div>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const token = sessionStorage.getItem("voterToken") || "";
+    const ballot = document.getElementById("ballot");
+    const voteMsg = document.getElementById("voteMsg");
+
+    async function load() {
+      const me = await api("/api/me", { token });
+      if (!me.ok) { location.href = "/"; return; }       // not logged in
+      document.getElementById("hello").textContent = `Welcome, ${me.name} (Voter ID ${me.id})`;
+
+      const s = await api("/api/status");
+      document.getElementById("status").innerHTML = statusBadge(s.status);
+
+      if (me.hasVoted) {
+        ballot.innerHTML = "<p>✅ You have already voted. Thank you!</p>";
+      } else if (s.status !== 1) {
+        ballot.innerHTML = "<p>Voting is not open right now. Please come back later.</p>";
+      } else {
+        ballot.innerHTML =
+          s.candidates.map((c) => `
+            <label class="choice">
+              <input type="radio" name="cand" value="${c.id}">
+              <div><b>${esc(c.name)}</b><div class="party">${esc(c.party)}</div></div>
+            </label>`).join("") +
+          `<button id="castBtn" class="green">Cast my vote</button>`;
+        document.getElementById("castBtn").onclick = castVote;
+      }
+    }
+
+    async function castVote() {
+      const chosen = document.querySelector("input[name=cand]:checked");
+      if (!chosen) { showMsg(voteMsg, "Please select a candidate.", false); return; }
+      const name = chosen.closest(".choice").querySelector("b").textContent;
+      if (!confirm(`Vote for ${name}? This cannot be changed.`)) return;
+
+      const r = await api("/api/vote", { token, candidate: chosen.value });
+      if (r.ok) { showMsg(voteMsg, "Your vote has been recorded.", true); load(); }
+      else showMsg(voteMsg, r.error, false);
+    }
+
+    document.getElementById("logout").onclick = async (e) => {
+      e.preventDefault();
+      await api("/api/logout", { token });
+      sessionStorage.removeItem("voterToken");
+      location.href = "/";
+    };
+
+    load();
+  </script>
+</body>
+</html>

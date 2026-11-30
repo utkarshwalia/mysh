@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>E-VOTE | Admin</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>🗳️ E-VOTE · Admin</h1>
+    <nav><a href="/">Home</a><a href="/result">Results</a><a href="#" id="logout" class="hidden">Logout</a></nav>
+  </header>
+
+  <main>
+    <!-- Login box (shown until the admin logs in) -->
+    <div class="card" id="loginCard">
+      <h2>Admin login</h2>
+      <form id="loginForm">
+        <label>Admin password</label>
+        <input name="password" type="password" required>
+        <button>Login</button>
+        <div id="loginMsg" class="msg"></div>
+      </form>
+    </div>
+
+    <!-- Dashboard (shown after login) -->
+    <div id="dash" class="hidden">
+      <div class="card">
+        <h2>Election control: <span id="status"></span></h2>
+        <p id="counts"></p>
+        <div class="row">
+          <button class="green" id="startBtn">▶ Start election</button>
+          <button class="danger" id="closeBtn">■ Close election</button>
+          <button id="exportBtn">⬇ Export CSV</button>
+          <button class="danger" id="resetBtn">↺ Reset</button>
+        </div>
+        <div id="ctrlMsg" class="msg"></div>
+      </div>
+
+      <div class="card">
+        <h2>Candidates (live count)</h2>
+        <table>
+          <thead><tr><th>ID</th><th>Name</th><th>Party</th><th>Votes</th><th></th></tr></thead>
+          <tbody id="candRows"></tbody>
+        </table>
+        <form id="addForm" class="row" style="margin-top:12px">
+          <input name="name" placeholder="Candidate name" required maxlength="49" style="flex:2">
+          <input name="party" placeholder="Party" maxlength="39" style="flex:1">
+          <button style="margin:0">Add</button>
+        </form>
+        <div id="addMsg" class="msg"></div>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <h2>Registered voters</h2>
+          <table>
+            <thead><tr><th>ID</th><th>Name</th><th>Voted?</th></tr></thead>
+            <tbody id="voterRows"></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h2>Audit log (latest)</h2>
+          <div class="log" id="log"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    let token = sessionStorage.getItem("adminToken") || "";
+    const ctrlMsg = document.getElementById("ctrlMsg");
+
+    async function refresh() {
+      const d = await api("/api/admin/stats", { token });
+      if (!d.ok) {                       // not logged in (or token expired)
+        document.getElementById("loginCard").classList.remove("hidden");
+        document.getElementById("dash").classList.add("hidden");
+        document.getElementById("logout").classList.add("hidden");
+        return;
+      }
+      document.getElementById("loginCard").classList.add("hidden");
+      document.getElementById("dash").classList.remove("hidden");
+      document.getElementById("logout").classList.remove("hidden");
+
+      document.getElementById("status").innerHTML = statusBadge(d.status);
+      document.getElementById("counts").textContent =
+        `${d.candidates.length} candidates · ${d.voters.length} voters · ${d.votesCast} votes cast`;
+      document.getElementById("startBtn").disabled = d.status !== 0;
+      document.getElementById("closeBtn").disabled = d.status !== 1;
+      document.getElementById("addForm").style.display = d.status === 0 ? "flex" : "none";
+
+      document.getElementById("candRows").innerHTML = d.candidates.map((c) => `
+        <tr><td>${c.id}</td><td>${esc(c.name)}</td><td>${esc(c.party)}</td><td>${c.votes}</td>
+        <td>${d.status === 0 ? `<button class="small danger" onclick="removeCand(${c.id})">Remove</button>` : ""}</td></tr>`
+      ).join("") || `<tr><td colspan="5">No candidates yet.</td></tr>`;
+
+      document.getElementById("voterRows").innerHTML = d.voters.map((v) => `
+        <tr><td>${v.id}</td><td>${esc(v.name)}</td><td>${v.hasVoted ? "✅" : "—"}</td></tr>`
+      ).join("") || `<tr><td colspan="3">No voters yet.</td></tr>`;
+
+      document.getElementById("log").textContent = d.log.join("\n");
+    }
+
+    document.getElementById("loginForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const r = await api("/api/admin/login", { password: e.target.password.value });
+      if (r.ok) { token = r.token; sessionStorage.setItem("adminToken", token); e.target.reset(); refresh(); }
+      else showMsg(document.getElementById("loginMsg"), r.error, false);
+    };
+
+    document.getElementById("addForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const r = await api("/api/admin/add", { token, name: f.name.value, party: f.party.value });
+      showMsg(document.getElementById("addMsg"), r.ok ? "Candidate added." : r.error, r.ok);
+      if (r.ok) f.reset();
+      refresh();
+    };
+
+    async function removeCand(id) {
+      if (!confirm("Remove this candidate?")) return;
+      const r = await api("/api/admin/remove", { token, id });
+      if (!r.ok) showMsg(ctrlMsg, r.error, false);
+      refresh();
+    }
+
+    async function setStatus(status, question) {
+      if (!confirm(question)) return;
+      const r = await api("/api/admin/status", { token, status });
+      showMsg(ctrlMsg, r.ok ? "Done." : r.error, r.ok);
+      refresh();
+    }
+    document.getElementById("startBtn").onclick = () => setStatus(1, "Start the election? Candidates will be locked.");
+    document.getElementById("closeBtn").onclick = () => setStatus(2, "Close the election and publish results?");
+
+    document.getElementById("resetBtn").onclick = async () => {
+      if (!confirm("Reset ALL votes and start over? Voters and candidates are kept.")) return;
+      const r = await api("/api/admin/reset", { token });
+      showMsg(ctrlMsg, r.ok ? "Election reset." : r.error, r.ok);
+      refresh();
+    };
+
+    document.getElementById("exportBtn").onclick = () => {
+      location.href = "/api/admin/export?token=" + encodeURIComponent(token);
+    };
+
+    document.getElementById("logout").onclick = async (e) => {
+      e.preventDefault();
+      await api("/api/logout", { token });
+      sessionStorage.removeItem("adminToken");
+      token = "";
+      refresh();
+    };
+
+    refresh();
+    setInterval(refresh, 5000);   // live update every 5 seconds
+  </script>
+</body>
+</html>

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>E-VOTE | Home</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>🗳️ E-VOTE</h1>
+    <nav><a href="/">Home</a><a href="/result">Results</a><a href="/admin">Admin</a></nav>
+  </header>
+
+  <main>
+    <div class="card">
+      <h2>Election status: <span id="status">…</span></h2>
+      <p id="summary"></p>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>New voter? Register</h2>
+        <form id="regForm">
+          <label>Full name</label>
+          <input name="name" required maxlength="49">
+          <label>Password (min 4 characters)</label>
+          <input name="password" type="password" required minlength="4">
+          <button>Register</button>
+          <div id="regMsg" class="msg"></div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Voter login</h2>
+        <form id="loginForm">
+          <label>Voter ID</label>
+          <input name="id" type="number" required placeholder="e.g. 1001">
+          <label>Password</label>
+          <input name="password" type="password" required>
+          <button>Login &amp; Vote</button>
+          <div id="loginMsg" class="msg"></div>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    async function loadStatus() {
+      const s = await api("/api/status");
+      if (!s.ok) { document.getElementById("summary").textContent = s.error; return; }
+      document.getElementById("status").innerHTML = statusBadge(s.status);
+      document.getElementById("summary").textContent =
+        `${s.candidates.length} candidates · ${s.totalVoters} registered voters · ${s.votesCast} votes cast`;
+    }
+
+    document.getElementById("regForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const form = e.target;
+      const r = await api("/api/register", { name: form.name.value, password: form.password.value });
+      const msg = document.getElementById("regMsg");
+      if (r.ok) {
+        showMsg(msg, `Registered! Your Voter ID is ${r.voterId} — note it down to log in.`, true);
+        form.reset();
+        document.querySelector("#loginForm [name=id]").value = r.voterId;
+        loadStatus();
+      } else showMsg(msg, r.error, false);
+    };
+
+    document.getElementById("loginForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const form = e.target;
+      const r = await api("/api/login", { id: form.id.value, password: form.password.value });
+      if (r.ok) {
+        sessionStorage.setItem("voterToken", r.token);
+        location.href = "/vote";
+      } else showMsg(document.getElementById("loginMsg"), r.error, false);
+    };
+
+    loadStatus();
+  </script>
+</body>
+</html>

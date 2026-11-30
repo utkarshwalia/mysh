@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>E-VOTE | Results</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>🗳️ E-VOTE</h1>
+    <nav><a href="/">Home</a><a href="/result">Results</a><a href="/admin">Admin</a></nav>
+  </header>
+
+  <main>
+    <div class="card">
+      <h2>Election results <span id="status"></span></h2>
+      <div id="content">Loading…</div>
+    </div>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    async function load() {
+      const s = await api("/api/status");
+      const box = document.getElementById("content");
+      if (!s.ok) { box.textContent = s.error; return; }
+      document.getElementById("status").innerHTML = statusBadge(s.status);
+
+      if (s.status !== 2) {
+        box.innerHTML = `<p>Results are published only after the election is closed.</p>
+          <p>Votes cast so far: <b>${s.votesCast}</b> of ${s.totalVoters} registered voters.</p>`;
+        return;
+      }
+
+      const list = [...s.candidates].sort((a, b) => b.votes - a.votes);
+      const total = list.reduce((sum, c) => sum + c.votes, 0);
+      const top = list.length ? list[0].votes : 0;
+      const winners = list.filter((c) => c.votes === top);
+
+      let headline;
+      if (total === 0) headline = "No votes were cast.";
+      else if (winners.length > 1) headline = "It's a tie between " + winners.map((w) => esc(w.name)).join(" and ");
+      else headline = `🏆 Winner: ${esc(winners[0].name)} (${esc(winners[0].party)})`;
+
+      const turnout = s.totalVoters ? ((s.votesCast / s.totalVoters) * 100).toFixed(1) : 0;
+      box.innerHTML = `<p class="winner">${headline}</p>
+        <p>Turnout: ${s.votesCast} / ${s.totalVoters} voters (${turnout}%)</p>` +
+        list.map((c) => {
+          const pct = total ? ((c.votes / total) * 100).toFixed(1) : 0;
+          return `<div class="bar-row">
+            <div class="bar-label"><span><b>${esc(c.name)}</b> · ${esc(c.party)}</span><span>${c.votes} votes (${pct}%)</span></div>
+            <div class="bar"><div style="width:${pct}%"></div></div>
+          </div>`;
+        }).join("");
+    }
+    load();
+  </script>
+</body>
+</html>
